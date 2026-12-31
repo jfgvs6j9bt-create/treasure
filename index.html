@@ -29,6 +29,7 @@ header{padding:18px 2px 4px}
 .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin:12px 0}
 h3{margin:0 0 10px;font-size:15px}
 .g{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+.g3{grid-template-columns:repeat(3,1fr)}
 .ac{display:block;border:1px solid var(--line);border-radius:8px;padding:10px;font-size:13px;color:var(--mut)}
 .ac b{display:block;font-size:17px;color:var(--ink)}
 .sc{overflow-x:auto}
@@ -197,9 +198,14 @@ function head(){
   <div class="leg">${S.as.map((a,i)=>val(a)>0?`<span><b style="background:${COL[i%8]}"></b>${esc(a.s)} ${pc(val(a)/T)}</span>`:'').join('')}</div>
   <div class="top"><span class="mut">${S.msg||(S.ts?'更新於 '+new Date(S.ts).toLocaleString('zh-TW',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit'}):'尚未更新報價')}${SY.url&&cl?'<br>'+esc(cl):''}${S.fail&&S.fail.length?`<br><span class="neg">未取得報價：${esc(S.fail.join('、'))}${cerr?'<small>雲端報價：'+esc(cerr)+'</small>':''}${err?'<small>瀏覽器直連：'+esc(err)+'</small>':''}</span>`:''}</span><button class="chip on" data-a="rf">更新報價</button></div>${conf?`<div class="card"><h3>兩邊的資料都改過</h3><p class="mut" style="margin-top:0">這台裝置有尚未同步的修改，Google Sheet 的內容也不同。選擇要保留哪一份，另一份會被覆蓋。</p><div class="ln" style="flex-wrap:wrap"><button class="chip" data-a="keepl">保留這台的資料</button><button class="chip" data-a="keeps">改用 Sheet 的資料</button></div></div>`:''}`;
 }
+const GC={g:'#1d4ed8',t:'#d97706',b:'#0ea5a4'};
+function ovG(t){
+  const G=GK.map(k=>{const v=S.as.reduce((x,a)=>x+(a.k==k?val(a):0),0);return{k,v,w:v/t}}),cap=S.cfg.cap/100;
+  return `<div class="card"><h3>資產分組</h3><div class="bar">${G.map(g=>g.v>0?`<i style="width:${g.w*100}%;background:${GC[g.k]}"></i>`:'').join('')}</div><div class="g g3">${G.map(g=>`<div class="ac"><span class="leg" style="margin:0"><span><b style="background:${GC[g.k]};width:8px;height:8px;display:inline-block"></b>${GN[g.k]}</span></span><b>${pc(g.w)}</b>${M(g.v)}<br>目標 ${n(S.cfg[g.k].t,1)}%</div>`).join('')}</div>${cap>0&&G[1].w>cap+1e-9?`<p class="warn">台股超過上限 ${n(S.cfg.cap,1)}%。</p>`:''}</div>`;
+}
 function ov(){
   const t=net()||1;
-  return `<div class="card"><h3>各帳戶</h3><div class="g">${S.acc.map(c=>{const v=accVal(c);return `<div class="ac">${esc(c)}<b>${M(v)}</b>${M2(v)}，占 ${pc(v/t)}</div>`}).join('')}</div></div>
+  return ovG(t)+`<div class="card"><h3>各帳戶</h3><div class="g">${S.acc.map(c=>{const v=accVal(c);return `<div class="ac">${esc(c)}<b>${M(v)}</b>${M2(v)}，占 ${pc(v/t)}</div>`}).join('')}</div></div>
   <div class="card"><h3>合併持股</h3><div class="sc"><table><tr><th>標的<th>現價 (USD)<th>總股數<th>市值<th>占比<th>目標</tr>${S.as.map(a=>{
     const q=S.q[a.s]||{},u=price(a),v=val(a);
     return `<tr><td>${esc(a.s)}<td>${u?n(u,u<1?3:2):'<span class="neg">無報價</span>'}${q.c&&q.c!='USD'?`<small>${n(q.p,2)} ${esc(q.c)}</small>`:''}<td>${n(sh(a),2)}<td>${M(v)}<td>${pc(v/t)}<td>${n(a.t,1)}%`}).join('')}</table></div></div>`;
