@@ -16,6 +16,7 @@ function auth_(t) {
 }
 
 const L_ = n => { let s = ''; while (n > 0) { const m = (n - 1) % 26; s = String.fromCharCode(65 + m) + s; n = Math.floor((n - 1) / 26); } return s; };
+const GN_ = { g: '全球股票', t: '台股', b: '債券' }, GK_ = { '全球股票': 'g', '台股': 't', '債券': 'b' };
 const label_ = g => String(g).split(':').pop();
 const toY_ = g => { const m = String(g).split(':'); if (m.length < 2) return String(g); const p = m[0].toUpperCase(), c = m.slice(1).join(':'); return p == 'TPE' ? c + '.TW' : p == 'LON' ? c + '.L' : c; };
 const toG_ = y => { y = String(y); return /\.TW$/i.test(y) ? 'TPE:' + y.slice(0, -3) : /\.L$/i.test(y) ? 'LON:' + y.slice(0, -2) : y; };
@@ -86,26 +87,33 @@ function read_() {
   for (let k = 0; String(c(3, 2 + k) || '').trim(); k++) {
     const g = String(c(3, 2 + k)).trim(), h = {}, r = rows[g];
     if (r) acc.forEach((a, j) => { const v = m(r, 2 + j), x = +v; if (isNaN(x)) throw new Error(`Sheet 裡 ${g} 在「${a}」的股數不是數字：${v}`); if (x) h[a] = x; });
-    as.push({ s: String(c(15, 2 + k) || '').trim() || label_(g), g: g, y: String(c(14, 2 + k) || '').trim() || toY_(g), t: Math.round((+c(4, 2 + k) || 0) * 100000) / 1000, p: +c(6, 2 + k) || 0, h: h });
+    as.push({ s: String(c(15, 2 + k) || '').trim() || label_(g), g: g, y: String(c(14, 2 + k) || '').trim() || toY_(g), t: Math.round((+c(4, 2 + k) || 0) * 100000) / 1000, p: +c(6, 2 + k) || 0, h: h, k: GK_[String(c(16, 2 + k) || '').trim()] || '' });
   }
   const inj = +c(1, 5) || 0;
+  let cfg = null;
+  try { cfg = JSON.parse(c(17, 2)) || null; } catch (x) {}
   // 版本碼只看使用者資料，不含會跳動的報價；在 Sheet 手動修改也會改變
-  const sig = JSON.stringify([acc, as.map(a => [a.s, a.g, a.y, a.t, a.h]), inj]);
+  const sig = JSON.stringify([acc, as.map(a => [a.s, a.g, a.y, a.t, a.h, a.k]), inj, cfg]);
   const rev = Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.MD5, sig, Utilities.Charset.UTF_8));
-  return { as: as, acc: acc, inj: inj, fx: +c(2, 9) || 0, rev: rev };
+  return { as: as, acc: acc, inj: inj, cfg: cfg, fx: +c(2, 9) || 0, rev: rev };
 }
 
 function write_(d) {
   if (!d || !Array.isArray(d.as) || !Array.isArray(d.acc) || !d.as.length) throw new Error('資料格式不正確，未寫入');
   const gs = d.as.map(a => a.g || toG_(a.y || a.s));
   if (new Set(gs).size !== gs.length) throw new Error('有重複的標的代號，未寫入');
+  // 舊版 App 不會送出分組資料，這時保留 Sheet 裡原有的設定
+  let old = { as: [], cfg: null };
+  if (!d.cfg) { try { old = read_(); } catch (x) {} }
+  const cfg = d.cfg ? { g: d.cfg.g, t: d.cfg.t, b: d.cfg.b, cap: d.cfg.cap } : old.cfg;
+  const kind = a => GN_[a.k || (old.as.find(o => o.s === a.s) || {}).k] || '';
   const n = d.as.length, m = d.acc.length, S = sheets_();
   const q = s => "'" + s.getName().replace(/'/g, "''") + "'", cn = q(S.calc), mn = q(S.mat);
   const last = L_(1 + n), lastAcc = L_(1 + m), tr = n + 3;
 
   // ---- 第一個分頁：計算區塊 ----
-  const A = grid_(15, Math.max(9, 1 + n)), put = (r, k, v) => { A[r - 1][k - 1] = v; };
-  ['目前淨值', '', '標的', '設定比例', '持股數', '市值', '總價值', '實際占比', '交易金額', '交易股數', '預期再平衡後淨值', '實際再平衡後淨值', '再平衡後比例', 'Yahoo代號(App 報價用)', '顯示名稱']
+  const A = grid_(17, Math.max(9, 1 + n)), put = (r, k, v) => { A[r - 1][k - 1] = v; };
+  ['目前淨值', '', '標的', '設定比例', '持股數', '市值', '總價值', '實際占比', '交易金額', '交易股數', '預期再平衡後淨值', '實際再平衡後淨值', '再平衡後比例', 'Yahoo代號(App 報價用)', '顯示名稱', '分組', '分組設定(App 使用)']
     .forEach((t, i) => put(i + 1, 1, t));
   put(1, 2, `=SUM(B7:${last}7)`); put(1, 3, 'USD'); put(1, 4, '投資金額(美金)'); put(1, 5, d.inj || ''); put(1, 6, '投入的美金'); put(1, 8, '折合台幣'); put(1, 9, '=E1*I2');
   put(2, 2, '=GOOGLEFINANCE("USDTWD")*B1'); put(2, 3, 'TWD'); put(2, 4, '再平衡實際金額'); put(2, 5, `=SUM(B9:${last}9)`); put(2, 8, '台幣匯率'); put(2, 9, '=GOOGLEFINANCE("USDTWD")');
@@ -116,8 +124,10 @@ function write_(d) {
     put(6, k2, price_(X, g, a));
     put(7, k2, `=${X}5*${X}6`); put(8, k2, `=${X}7/$B$1`); put(9, k2, `=${X}10*${X}6`);
     put(10, k2, `=TRUNC((${X}11-${X}7)/${X}6,0)`); put(11, k2, `=($B$1+$E$1)*${X}4`); put(12, k2, `=${X}10*${X}6+${X}7`);
-    put(13, k2, `=${X}12/SUM($B$12:$${last}$12)`); put(14, k2, txt_(a.y || toY_(g))); put(15, k2, txt_(a.s));
+    put(13, k2, `=${X}12/SUM($B$12:$${last}$12)`); put(14, k2, txt_(a.y || toY_(g))); put(15, k2, txt_(a.s)); put(16, k2, kind(a));
   });
+
+  if (cfg) put(17, 2, txt_(JSON.stringify(cfg)));
 
   // ---- 第二個分頁：持股矩陣 ----
   const B = grid_(n + 4, m + 2), putm = (r, k, v) => { B[r - 1][k - 1] = v; };
@@ -132,7 +142,7 @@ function write_(d) {
   putm(tr, 2 + m, `=SUM(B${tr}:${lastAcc}${tr})`); putm(tr + 1, 2 + m, `=SUM(B${tr + 1}:${lastAcc}${tr + 1})`);
 
   replace_(S.mat, B); replace_(S.calc, A);
-  S.calc.getRange('A1:A15').setFontWeight('bold'); S.calc.setFrozenColumns(1);
+  S.calc.getRange('A1:A17').setFontWeight('bold'); S.calc.setFrozenColumns(1);
   S.mat.getRange(1, 1, 1, m + 2).setFontWeight('bold'); S.mat.getRange(1, 1, n + 4, 1).setFontWeight('bold');
   S.mat.setFrozenRows(1); S.mat.setFrozenColumns(1);
   ['B1:B2', 'E2', 'I1'].forEach(a => S.calc.getRange(a).setNumberFormat('#,##0')); S.calc.getRange('I2').setNumberFormat('0.000');
@@ -140,7 +150,7 @@ function write_(d) {
     [4, 8, 13].forEach(r => S.calc.getRange(r, 2, 1, n).setNumberFormat('0.0%'));
     [7, 9, 11, 12].forEach(r => S.calc.getRange(r, 2, 1, n).setNumberFormat('#,##0'));
     S.calc.getRange(5, 2, 1, n).setNumberFormat('#,##0.####'); S.calc.getRange(6, 2, 1, n).setNumberFormat('0.00##');
-    S.calc.getRange(3, 2, 1, n).setFontWeight('bold'); S.calc.getRange(14, 1, 2, n + 1).setFontColor('#888888');
+    S.calc.getRange(3, 2, 1, n).setFontWeight('bold'); S.calc.getRange(14, 1, 4, n + 1).setFontColor('#888888');
   }
   if (n && m) {
     S.mat.getRange(2, 2, n, m).setNumberFormat('#,##0.####');

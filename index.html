@@ -39,7 +39,7 @@ th{color:var(--mut);font-weight:500;font-size:12px}
 small{display:block;color:var(--mut);font-size:11px}
 .in{width:100%;min-width:88px;padding:8px;border:1px solid var(--line);border-radius:6px;background:var(--bg);color:var(--ink);font:inherit;text-align:right}
 .in:focus,button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
-.chip,.x{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:99px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer}
+.chip,.x{white-space:nowrap;flex:none;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:99px;padding:6px 12px;font:inherit;font-size:13px;cursor:pointer}
 .chip.on{background:var(--acc);border-color:var(--acc);color:var(--bg)}
 .pos{color:var(--pos)}.neg{color:var(--neg)}
 .ft td{font-weight:600}
@@ -65,6 +65,16 @@ as:[
 {s:'0050',y:'0050.TW',t:20,h:{券商B:100}}]};
 const $=s=>document.querySelector(s),COL=['#1d4ed8','#0ea5a4','#d97706','#7c3aed','#db2777','#65a30d','#0891b2','#a16207'];
 const clone=o=>JSON.parse(JSON.stringify(o));
+// 分組：g 全球股票、t 台股、b 債券。沒有設定過的標的依代號猜測，可在設定頁修改
+const GN={g:'全球股票',t:'台股',b:'債券'},GK=['g','t','b'];
+const guess=y=>{const c=String(y).toUpperCase().replace(/\.[A-Z]+$/,'');return /^(VGIT|VGSH|VGLT|BND|BNDW|BNDX|AGG|AGGU|AGGG|IEF|SHY|TLT|SGOV|BIL)$/.test(c)||/^\d+B$/.test(c)?'b':/\.TWO?$/i.test(y)&&c!='009826'?'t':'g'};
+const num=(v,d)=>v===''||v==null||!isFinite(+v)?d:+v;
+function normCfg(c,as){
+  c=obj(c);const o={cap:num(c.cap,25),mode:c.mode=='one'?'one':'grp'};
+  GK.forEach(k=>{const x=obj(c[k]),L=as.filter(a=>a.k==k).map(a=>a.s);
+    o[k]={t:num(x.t,{g:80,t:20,b:0}[k]),buy:L.includes(x.buy)?x.buy:k=='g'&&L.includes('VALU')?'VALU':L[0]||''}});
+  return o;
+}
 const esc=v=>String(v==null?'':v).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const obj=v=>v&&typeof v=='object'&&!Array.isArray(v)?v:{};
 // 檢查並補齊資料；格式不對就丟出錯誤，避免壞資料存進本機後整頁打不開
@@ -73,11 +83,11 @@ function norm(j){
   const acc=[...new Set(j.acc.map(x=>String(x).trim()).filter(Boolean))],seen=new Set(),as=[];
   j.as.forEach(a=>{const s=String(obj(a).s||'').trim();if(!s||seen.has(s))throw new Error('標的名稱空白或重複');seen.add(s);
     const h={};acc.forEach(c=>{const v=+obj(a.h)[c];if(v)h[c]=v});
-    const o={s,y:String(a.y||s).trim(),t:+a.t||0,h};if(a.g)o.g=String(a.g);as.push(o)});
+    const o={s,y:String(a.y||s).trim(),t:+a.t||0,h,k:GN[a.k]?a.k:guess(a.y||s)};if(a.g)o.g=String(a.g);as.push(o)});
   const q={},jq=obj(j.q);as.forEach(a=>{if(jq[a.s])q[a.s]=obj(jq[a.s])});
-  return{acc,as,q,inj:+j.inj||0,view:j.view=='TWD'?'TWD':'USD',man:+j.man||0,ts:+j.ts||0,fail:Array.isArray(j.fail)?j.fail.map(String):[],rates:Object.assign({},DEF.rates,obj(j.rates))};
+  return{acc,as,q,cfg:normCfg(j.cfg,as),inj:+j.inj||0,view:j.view=='TWD'?'TWD':'USD',man:+j.man||0,ts:+j.ts||0,fail:Array.isArray(j.fail)?j.fail.map(String):[],rates:Object.assign({},DEF.rates,obj(j.rates))};
 }
-let S=(()=>{let raw=null;try{raw=localStorage.getItem('rb1');if(raw)return norm(JSON.parse(raw))}catch(e){try{localStorage.setItem('rb1bad',raw)}catch(x){}}return clone(DEF)})(),tab='ov',busy=false,again=false,tryTs=0;
+let S=(()=>{let raw=null;try{raw=localStorage.getItem('rb1');if(raw)return norm(JSON.parse(raw))}catch(e){try{localStorage.setItem('rb1bad',raw)}catch(x){}}return norm(clone(DEF))})(),tab='ov',busy=false,again=false,tryTs=0;
 const store=()=>{try{localStorage.setItem('rb1',JSON.stringify(S))}catch(e){}};
 const save=()=>{store();touch()};
 const n=(v,d=0)=>(+v||0).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
@@ -137,7 +147,9 @@ let SY={},META=null,tm=0,cl='',conf=null,pushing=false,pulling=false;
 try{SY=JSON.parse(localStorage.getItem('rb1sync'))||{};META=JSON.parse(localStorage.getItem('rb1meta'))}catch(e){}
 if(!META)META={rev:null,dirty:true};
 const meta=o=>{Object.assign(META,o);try{localStorage.setItem('rb1meta',JSON.stringify(META))}catch(e){}};
-const key=d=>JSON.stringify([d.acc,d.as.map(a=>[a.s,a.y,Math.round(a.t*1000)/1000,d.acc.map(c=>+a.h[c]||0)]),+d.inj||0]);
+const key=d=>JSON.stringify([d.acc,d.as.map(a=>[a.s,a.y,Math.round(a.t*1000)/1000,d.acc.map(c=>+a.h[c]||0),a.k]),+d.inj||0,GK.map(k=>[d.cfg[k].t,d.cfg[k].buy]),d.cfg.cap]);
+// Sheet 還沒有分組資料時，沿用這台裝置的分組
+const fromSheet=j=>norm({acc:j.acc,inj:j.inj,cfg:j.cfg||S.cfg,as:j.as.map(a=>{const o=S.as.find(x=>x.s==a.s);return a.k||!o?a:Object.assign({},a,{k:o.k})})});
 let lastKey=key(S);
 function touch(){const k=key(S);if(k===lastKey)return;lastKey=k;meta({dirty:true});sched()}
 function sched(){if(!SY.url||conf)return;clearTimeout(tm);tm=setTimeout(push,1500)}
@@ -147,7 +159,7 @@ async function push(force){
   if(META.rev===null&&force!==true)return pull();
   pushing=true;cl='寫入中…';head();const k=key(S);let c=false;
   try{
-    const j=await api({action:'write',base:META.rev,force:force===true,data:{acc:S.acc,inj:S.inj||0,as:S.as.map(a=>{const q=S.q[a.s]||{};return{s:a.s,g:a.g,y:a.y,t:a.t,h:a.h,p:price(a),c:q.src=='sheet'?q.nc:q.c}})}},30000);
+    const j=await api({action:'write',base:META.rev,force:force===true,data:{acc:S.acc,inj:S.inj||0,cfg:S.cfg,as:S.as.map(a=>{const q=S.q[a.s]||{};return{s:a.s,g:a.g,y:a.y,t:a.t,h:a.h,k:a.k,p:price(a),c:q.src=='sheet'?q.nc:q.c}})}},30000);
     if(j.conflict)c=true;else{conf=null;meta({rev:j.rev,dirty:key(S)!==k});cl='已同步到 Google Sheet'}
   }catch(e){cl='同步失敗，修改已保留在本機：'+e.message}
   pushing=false;head();
@@ -155,7 +167,7 @@ async function push(force){
   if(META.dirty&&!cl.startsWith('同步失敗'))sched();
 }
 function take(j){ // 採用 Sheet 的資料
-  const d=norm({acc:j.acc,as:j.as,inj:j.inj});Object.assign(S,{acc:d.acc,as:d.as,inj:d.inj});
+  const d=fromSheet(j);d.cfg.mode=S.cfg.mode;Object.assign(S,{acc:d.acc,as:d.as,inj:d.inj,cfg:d.cfg});
   if(j.fx>0)S.rates.TWD=j.fx;
   j.as.forEach(a=>{const o=S.q[a.s]||{};if(a.p>0)S.q[a.s]={p:a.p,c:'USD',src:'sheet',nc:o.src=='sheet'?o.nc:o.c}});
   conf=null;lastKey=key(S);meta({rev:j.rev,dirty:false});cl='已從 Google Sheet 載入';store();draw();
@@ -167,7 +179,7 @@ async function pull(first){
     if(!j.as.length){
       if(first){meta({rev:j.rev,dirty:true});go=true}else cl='Sheet 是空的。要寫入目前資料，請到設定頁按「立即寫入 Sheet」';
     }else{
-      const same=key(norm(j))===key(S);
+      const same=key(fromSheet(j))===key(S);
       if(!META.dirty||same)take(j);
       else if(j.rev===META.rev)go=true;
       else{conf=j;cl=''}
@@ -207,19 +219,52 @@ function calc(){
   const sa=rows.reduce((x,r)=>x+r.after,0)||1;rows.forEach(r=>r.pct=r.after/sa);
   return{rows,sum:rows.reduce((x,r)=>x+r.amt,0)};
 }
+const modeBar=()=>`<div class="ln"><button class="chip ${S.cfg.mode=='grp'?'on':''}" data-a="mode" data-m="grp">分組</button><button class="chip ${S.cfg.mode=='one'?'on':''}" data-a="mode" data-m="one">逐檔</button></div>`;
+const injBox=()=>`<label class="ac" style="margin-top:10px">投入（正數）或提領（負數）金額，單位 USD<input class="in" type="number" step="any" id="inj" value="${S.inj||''}" placeholder="0"></label>`;
+// 分組計算：只用新資金補足低於目標的組別，不建議同組互換
+function calcG(){
+  const net0=net(),inj=+S.inj||0,V=Math.max(0,net0+inj);
+  const G=GK.map(k=>{const L=S.as.filter(a=>a.k==k),v=L.reduce((x,a)=>x+val(a),0),t=S.cfg[k].t;return{k,L,v,t,w:net0?v/net0:0,gap:V*t/100-v}});
+  const need=G.reduce((x,g)=>x+Math.max(0,inj>=0?g.gap:-g.gap),0);
+  G.forEach(g=>{
+    g.amt=need&&inj?Math.max(0,inj>0?g.gap:-g.gap)/need*Math.abs(inj):0;
+    g.a=g.L.find(a=>a.s==S.cfg[g.k].buy);g.p=g.a?price(g.a):0;
+    g.q=inj>0&&g.p?Math.floor(g.amt/g.p+1e-9):0;g.use=inj>0?g.q*g.p:-g.amt;
+    g.after=g.v+g.use;
+  });
+  const T=G.reduce((x,g)=>x+g.after,0)||1;G.forEach(g=>g.pct=g.after/T);
+  return{G,inj,net0,left:inj>0?inj-G.reduce((x,g)=>x+g.use,0):0};
+}
+function rbG(){
+  return `<div class="card">${modeBar()}${injBox()}</div><div id="rr"></div><div class="card"><h3>分組目標</h3><div class="g">${GK.map(k=>`<label class="ac">${GN[k]}<span class="pi"><input class="in" type="number" step="any" data-gt="${k}" value="${S.cfg[k].t}">%</span></label>`).join('')}<label class="ac">台股上限<span class="pi"><input class="in" type="number" step="any" data-gt="cap" value="${S.cfg.cap}">%</span></label></div>
+  <h3 style="margin-top:14px">新資金買哪一檔</h3><div class="g">${GK.map(k=>{const L=S.as.filter(a=>a.k==k);return `<label class="ac">${GN[k]}<select class="in" style="text-align:left" data-gb="${k}">${L.length?L.map(a=>`<option value="${esc(a.s)}" ${S.cfg[k].buy==a.s?'selected':''}>${esc(a.s)}</option>`).join(''):'<option value="">沒有標的</option>'}</select></label>`}).join('')}</div></div>`;
+}
+function rrG(){
+  const miss=S.as.filter(a=>sh(a)&&!price(a)).map(a=>a.s),ts=GK.reduce((x,k)=>x+S.cfg[k].t,0),bad=Math.abs(ts-100)>.01;
+  if(miss.length)return `<div class="card"><h3>計算結果</h3><p class="warn">${esc(miss.join('、'))} 沒有報價，總淨值不完整，暫不提供建議。</p></div>`;
+  if(bad)return `<div class="card"><h3>計算結果</h3><p class="warn">分組目標合計為 ${n(ts,1)}%，調整為 100% 後才會計算。</p></div>`;
+  const{G,inj,net0,left}=calcG(),tw=G[1],cap=S.cfg.cap/100,over=tw.w>cap+1e-9&&cap>0;
+  const act=g=>inj>0?(g.amt<.005?'不買':!g.a?'<span class="neg">沒有可買標的</span>':!g.p?`<span class="neg">${esc(g.a.s)} 無報價</span>`:g.q?`<span class="pos">買 ${esc(g.a.s)} ${n(g.q)} 股</span><small>${M(g.use)}</small>`:`不足 1 股<small>${esc(g.a.s)}</small>`):inj<0?(g.amt<.005?'不動':`<span class="neg">提領 ${M(g.amt)}</span>`):'—';
+  const slow=G.filter(g=>g.t>0&&g.w>g.t/100+.0005).map(g=>`${GN[g.k]}高於目標。不賣出的話，再投入約 ${M(g.v/(g.t/100)-net0)} 到其他組別，就會降到 ${n(g.t,1)}%（以現價估算）。`);
+  return `<div class="card"><h3>計算結果</h3>${over?`<p class="warn" style="margin-top:0">台股占 ${pc(tw.w)}，超過上限 ${n(S.cfg.cap,1)}%。要回到上限，需賣出約 ${M(tw.v-cap*net0)} 轉到其他組別，或投入約 ${M(tw.v/cap-net0)} 到其他組別。</p>`:''}
+  <div class="sc"><table><tr><th>組別<th>${inj<0?'提領':'買進'}<th>占比</tr>${G.map(g=>`<tr><td>${GN[g.k]}<small>${M(g.v)}</small><td>${act(g)}<td>${pc(g.w)}${inj?' → '+pc(g.pct):''}<small>目標 ${n(g.t,1)}%</small>`).join('')}</table></div>
+  ${inj>0?`<p class="mut">剩餘 ${M(left)} 未投入（以整股計算）。未計入手續費與匯差。</p>`:inj?'':'<p class="mut">輸入投入金額，就會顯示要買幾股。</p>'}${slow.map(x=>`<p class="mut">${x}</p>`).join('')}</div>`;
+}
 function rb(){
-  return `<div class="card"><h3>目標配置</h3><div class="g">${S.as.map((a,i)=>`<label class="ac">${esc(a.s)}<span class="pi"><input class="in" type="number" step="any" data-t="${i}" value="${a.t}">%</span></label>`).join('')}</div>
-  <label class="ac" style="margin-top:10px">投入（正數）或提領（負數）金額，單位 USD<input class="in" type="number" step="any" id="inj" value="${S.inj||''}" placeholder="0"></label></div><div id="rr"></div>`;
+  if(S.cfg.mode=='grp')return rbG();
+  return `<div class="card">${modeBar()}<h3>目標配置</h3><div class="g">${S.as.map((a,i)=>`<label class="ac">${esc(a.s)}<span class="pi"><input class="in" type="number" step="any" data-t="${i}" value="${a.t}">%</span></label>`).join('')}</div>
+  ${injBox()}</div><div id="rr"></div>`;
 }
 function rr(){
   const el=$('#rr');if(!el)return;
+  if(S.cfg.mode=='grp'){el.innerHTML=rrG();return}
   const{rows,sum}=calc(),miss=rows.filter(r=>!r.p&&(sh(r.a)||+r.a.t)).map(r=>r.a.s),stop=rows.some(r=>!r.p&&sh(r.a)),ts=S.as.reduce((x,a)=>x+(+a.t||0),0),t=net()||1;
   el.innerHTML=`<div class="card"><h3>再平衡建議</h3><div class="sc"><table><tr><th>標的<th>現占比<th>目標市值<th>買賣股數<th>買賣金額<th>調整後占比</tr>${rows.map(r=>`<tr><td>${esc(r.a.s)}${stop||!r.p?`<td>${r.p?pc(r.v/t):'—'}<td>—<td>${r.p?'—':'<span class="neg">無報價</span>'}<td>—<td>—`:`<td>${pc(r.v/t)}<td>${M(r.tv)}<td class="${sg(r.q)}">${r.q>0?'買 ':r.q<0?'賣 ':''}${n(Math.abs(r.q))}<td class="${sg(r.amt)}">${M(r.amt)}<td>${pc(r.pct)}`}`).join('')}${stop?'':`<tr class="ft"><td>再平衡實際金額<td><td><td><td class="${sg(sum)}">${M(sum)}<td></tr>`}</table></div>
   ${miss.length?`<p class="warn">${esc(miss.join('、'))} 沒有報價，${stop?'總淨值不完整，暫不提供買賣建議。':'未列入買賣金額。'}</p>`:''}${stop?'':`<p class="mut">實際金額：正數代表需再投入，負數代表可提出，約 ${M2(sum)}。股數以整股計算（無條件捨去）。</p>`}${Math.abs(ts-100)>.01?`<p class="warn">目標比例合計為 ${n(ts,1)}%，不是 100%。</p>`:''}</div>`;
 }
 function set(){
   return `<div class="card"><h3>Google Sheet 後台</h3><p class="mut" style="margin-top:0">貼上 Apps Script 網頁應用程式網址與密碼，資料會自動存進你的 Sheet，第一個分頁是計算區塊（含公式），第二個分頁是各帳戶持股矩陣，也可以直接在 Sheet 裡修改後重新載入。手動匯率只存在本機。</p><input class="in" style="text-align:left" id="su" placeholder="https://script.google.com/macros/s/…/exec" value="${esc(SY.url)}"><input class="in" style="text-align:left;margin-top:8px" id="st" type="password" autocomplete="off" placeholder="密碼" value="${esc(SY.token)}"><div class="ln"><button class="chip on" data-a="ssave">儲存並載入</button><button class="chip" data-a="spush">立即寫入 Sheet</button></div></div>
-  <div class="card"><h3>標的與報價代號</h3><p class="mut" style="margin-top:0">使用 Yahoo Finance 代號，例如 VWRA.L、0050.TW。</p>${S.as.map((a,i)=>`<div class="ln"><b>${esc(a.s)}</b><input class="in" data-y="${i}" value="${esc(a.y)}"><button class="x" data-a="del" data-i="${i}">刪除</button></div>`).join('')}
+  <div class="card"><h3>標的與報價代號</h3><p class="mut" style="margin-top:0">使用 Yahoo Finance 代號，例如 VWRA.L、0050.TW。分組用於「再平衡」頁的分組計算。</p>${S.as.map((a,i)=>`<div class="ln"><b>${esc(a.s)}</b><input class="in" data-y="${i}" value="${esc(a.y)}"><select class="in" style="width:auto;min-width:96px" data-k="${i}" aria-label="分組">${GK.map(k=>`<option value="${k}" ${a.k==k?'selected':''}>${GN[k]}</option>`).join('')}</select><button class="x" data-a="del" data-i="${i}">刪除</button></div>`).join('')}
   <div class="ln"><input class="in" id="ns" placeholder="名稱"><input class="in" id="ny" placeholder="Yahoo 代號"><button class="chip on" data-a="add">新增</button></div></div>
   <div class="card"><h3>帳戶</h3><div class="ln" style="flex-wrap:wrap">${S.acc.map(c=>`<button class="x" data-a="dac" data-c="${esc(c)}">${esc(c)} ✕</button>`).join('')}</div><div class="ln"><input class="in" id="nc" placeholder="新帳戶名稱"><button class="chip on" data-a="aac">新增</button></div></div>
   <div class="card"><h3>匯率</h3><p class="mut" style="margin-top:0">目前自動匯率 ${n(S.rates.TWD,3)}。需要時可手動指定（USD 兌 TWD），留空則用自動匯率。</p><input class="in" type="number" step="any" id="man" value="${S.man||''}" placeholder="自動"></div>
@@ -234,7 +279,7 @@ function draw(){
 
 // 背景更新時使用：正在輸入或在設定頁時不重畫表單，避免清掉輸入內容
 function soft(){
-  const f=document.activeElement,typing=f&&f.closest&&f.closest('#mn')&&/INPUT|TEXTAREA/.test(f.tagName);
+  const f=document.activeElement,typing=f&&f.closest&&f.closest('#mn')&&/INPUT|TEXTAREA|SELECT/.test(f.tagName);
   if(!typing&&tab!='set')return draw();
   head();if(tab=='hold')updHold();if(tab=='rb')rr();
 }
@@ -245,9 +290,10 @@ document.addEventListener('click',e=>{
   if(b.dataset.tab){tab=b.dataset.tab;draw();return}
   const a=b.dataset.a,i=+b.dataset.i;
   if(a=='view'){S.view=S.view=='USD'?'TWD':'USD';save();draw()}
+  else if(a=='mode'){S.cfg.mode=b.dataset.m;store();draw()}
   else if(a=='rf')refresh();
-  else if(a=='del'){if(confirm('刪除 '+S.as[i].s+'？')){delete S.q[S.as[i].s];S.as.splice(i,1);save();draw()}}
-  else if(a=='add'){const s=$('#ns').value.trim(),y=$('#ny').value.trim()||s;if(S.as.some(x=>x.s==s||x.y.toUpperCase()==y.toUpperCase()))alert('名稱或代號已存在');else if(s){S.as.push({s,y,t:0,h:{}});save();draw();refresh()}}
+  else if(a=='del'){if(confirm('刪除 '+S.as[i].s+'？')){delete S.q[S.as[i].s];S.as.splice(i,1);S.cfg=normCfg(S.cfg,S.as);save();draw()}}
+  else if(a=='add'){const s=$('#ns').value.trim(),y=$('#ny').value.trim()||s;if(S.as.some(x=>x.s==s||x.y.toUpperCase()==y.toUpperCase()))alert('名稱或代號已存在');else if(s){S.as.push({s,y,t:0,h:{},k:guess(y)});S.cfg=normCfg(S.cfg,S.as);save();draw();refresh()}}
   else if(a=='dac'){const c=b.dataset.c;if(confirm('刪除帳戶「'+c+'」及其持股？')){S.acc=S.acc.filter(x=>x!=c);S.as.forEach(x=>delete x.h[c]);save();draw()}}
   else if(a=='aac'){const c=$('#nc').value.trim();if(c&&!S.acc.includes(c)){S.acc.push(c);save();draw()}}
   else if(a=='ssave'){if(confirm('將以 Google Sheet 的內容覆蓋目前資料；若 Sheet 是空的，則會寫入目前資料。繼續？')){SY={url:$('#su').value.trim(),token:$('#st').value.trim()};try{localStorage.setItem('rb1sync',JSON.stringify(SY))}catch(x){}conf=null;meta({rev:null,dirty:false});pull(true).then(refresh)}}
@@ -257,17 +303,20 @@ document.addEventListener('click',e=>{
   else if(a=='exp')$('#bk').value=JSON.stringify(S);
   else if(a=='imp'){let j;try{j=norm(JSON.parse($('#bk').value))}catch(x){alert('備份格式不正確：'+x.message);return}
     if(confirm('用這份備份取代目前資料？'+(SY.url?'已連接的 Google Sheet 也會跟著更新。':''))){S=j;save();draw()}}
-  else if(a=='rst'){if(confirm('重設為示範資料？這台裝置的持股會清除，並中斷 Google Sheet 連線。Sheet 的內容不會變動。')){clearTimeout(tm);SY={};conf=null;cl='';try{localStorage.removeItem('rb1sync')}catch(x){}S=clone(DEF);save();draw()}}
+  else if(a=='rst'){if(confirm('重設為示範資料？這台裝置的持股會清除，並中斷 Google Sheet 連線。Sheet 的內容不會變動。')){clearTimeout(tm);SY={};conf=null;cl='';try{localStorage.removeItem('rb1sync')}catch(x){}S=norm(clone(DEF));save();draw()}}
 });
 document.addEventListener('input',e=>{
   const t=e.target,d=t.dataset;
   if(d.c!==undefined&&d.i!==undefined){S.as[+d.i].h[d.c]=+t.value||0;save();head();updHold()}
   else if(d.t!==undefined){S.as[+d.t].t=+t.value||0;save();rr()}
+  else if(d.gt!==undefined){const v=Math.max(0,+t.value||0);if(d.gt=='cap')S.cfg.cap=v;else S.cfg[d.gt].t=v;save();rr()}
   else if(t.id=='inj'){S.inj=+t.value||0;save();rr()}
 });
 document.addEventListener('change',e=>{
   const t=e.target,d=t.dataset;
   if(d.y!==undefined){const x=S.as[+d.y],y=t.value.trim();if(!y||S.as.some(o=>o!==x&&o.y.toUpperCase()==y.toUpperCase())){alert('代號空白或重複');t.value=x.y;return}x.y=y;delete x.g;delete S.q[x.s];save();refresh()}
+  else if(d.gb!==undefined){S.cfg[d.gb].buy=t.value;save();rr()}
+  else if(d.k!==undefined){S.as[+d.k].k=t.value;S.cfg=normCfg(S.cfg,S.as);save()}
   else if(t.id=='man'){S.man=+t.value||0;save();draw()}
 });
 document.addEventListener('visibilitychange',()=>{if(document.hidden)push()});
